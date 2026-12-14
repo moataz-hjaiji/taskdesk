@@ -34,7 +34,7 @@ final class VoiceSpeech: ObservableObject {
                 let p = try await api.dictationPrefs()
                 prefs = p.prefs
                 appLanguage = p.appLanguage
-                error = nil
+                self.error = nil
             } catch let e {
                 self.error = e.localizedDescription
             }
