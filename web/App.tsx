@@ -20,6 +20,7 @@ import {
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
+import { chatOf as storedChat, hasChat, liveEvent, loadedChats, setChat as storeChat, updateChat } from "./eventstore.ts";
 import { applyDelta, chatLoadError, newerVersion, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
 import { CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
@@ -436,14 +437,17 @@ export function App() {
   useEffect(() => {
     if (selected) store.set("selected", selected);
   }, [selected]);
-  const [serverEvents, setEvents] = useState<Record<string, ChatEvent[]>>({});
-  const eventsRef = useRef(serverEvents);
-  eventsRef.current = serverEvents;
+  // Every loaded chat lives in web/eventstore.ts, outside React state: App draws again only for the chats it shows (the
+  // open task's, an Inbox thread's session (`shownChat`) and the side chat in the side panel (`sidePanelChat`), never for a
+  // live event of another task.
+  const [shownChat, setShownChat] = useState<string | null>(null);
+  const [sidePanelChat, setSidePanelChat] = useState<string | null>(null);
+  const watchChats = useMemo(() => [...new Set([selected, shownChat, sidePanelChat])].filter((x): x is string => !!x), [selected, shownChat, sidePanelChat]);
   // What the chat shows: the service's events plus my messages and answers it does not have yet (instant UI).
   // Text of messages still "Not sent" when the page goes: back into the reply box (keepDraft, below).
   const keepRef = useRef<(taskId: string, text: string) => void>(() => {});
   const keepUnsent = useCallback((taskId: string, text: string) => keepRef.current(taskId, text), []);
-  const { events, send: sendNow, patch: patchNow, retry: retryUnsent, discard: discardUnsent, loaded: chatLoaded, forget: forgetUnsent } = useOptimisticEvents(serverEvents, keepUnsent);
+  const { events, eventsOf, send: sendNow, patch: patchNow, retry: retryUnsent, discard: discardUnsent, loaded: chatLoaded, forget: forgetUnsent } = useOptimisticEvents(watchChats, keepUnsent);
   const chatLoadedRef = useRef(chatLoaded);
   chatLoadedRef.current = chatLoaded;
   const selectedRef = useRef(selected);
@@ -471,7 +475,7 @@ export function App() {
       if (first && at > 0) q.queue.unshift(...q.queue.splice(at, 1));
       return;
     }
-    if (!again && eventsRef.current[id]) return;
+    if (!again && hasChat(id)) return;
     q.busy.add(id);
     if (ahead) q.ahead.add(id);
     if (first) q.queue.unshift(id);
@@ -480,7 +484,7 @@ export function App() {
       while (q.running < 2 && q.queue.length) {
         const next = q.queue.shift()!;
         q.running++;
-        const before = new Set((eventsRef.current[next] ?? []).map((e) => e.id));
+        const before = new Set((storedChat(next) ?? []).map((e) => e.id));
         // Loading ahead takes only the chat's end; the open task (also when it opened while waiting) the whole chat.
         const ahead = q.ahead.has(next);
         q.ahead.delete(next);
@@ -489,15 +493,13 @@ export function App() {
           .then(({ events: evs, older, version }) => {
             if (older > 0) partialRef.current.add(next);
             else partialRef.current.delete(next);
-            setEvents((all) => {
-              // Live events that came while this load ran are not in its answer yet: keep them.
+            // Live events that came while this load ran are not in its answer yet: keep them. The chat counts as loaded
+            // at once (the store is not React state), so a load asked for meanwhile does not fetch it a second time.
+            updateChat(next, (cur) => {
               const have = new Set(evs.map((e) => e.id));
-              const extra = (all[next] ?? []).filter((e) => !have.has(e.id) && !before.has(e.id));
-              return { ...all, [next]: extra.length ? [...evs, ...extra] : evs };
+              const extra = (cur ?? []).filter((e) => !have.has(e.id) && !before.has(e.id));
+              return extra.length ? [...evs, ...extra] : evs;
             });
-            // A first load counts as loaded at once, not only from the next render: a load asked for before that render
-            // (the open task's, when the list then has the task in full) does not fetch the chat a second time.
-            if (!eventsRef.current[next]) eventsRef.current = { ...eventsRef.current, [next]: evs };
             const live = versionsRef.current.get(next);
             if (version) versionsRef.current.set(next, version);
             else versionsRef.current.delete(next);
@@ -511,7 +513,7 @@ export function App() {
           })
           .catch((e: unknown) => {
             // A chat that has nothing to show yet: the error instead of placeholders, and the error log (#1322).
-            if (!eventsRef.current[next]) {
+            if (!hasChat(next)) {
               const msg = e instanceof Error ? e.message : String(e);
               setEvErrors((m) => (m[next] === msg ? m : { ...m, [next]: msg }));
               reportError("error", new Error(chatLoadError(next, msg)));
@@ -543,12 +545,7 @@ export function App() {
     api.eventsSince(id, version)
       .then((d) => {
         if (!("events" in d)) return reload();
-        setEvents((all) => {
-          const list = all[id];
-          if (!list) return all;
-          const next = applyDelta(list, d);
-          return next === list ? all : { ...all, [id]: next };
-        });
+        updateChat(id, (list) => (list ? applyDelta(list, d) : list));
         if (newerVersion(d.version, versionsRef.current.get(id))) versionsRef.current.set(id, d.version!);
         chatLoadedRef.current(id);
       })
@@ -1788,7 +1785,7 @@ export function App() {
   const startTask = useCallback(
     ({ task: t, text, create, voice, project }: NewTask) => {
       setCreating(false);
-      setEvents((all) => (all[t.id] ? all : { ...all, [t.id]: [] }));
+      if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
       openOnSelect.current = t.id;
       setSelected(t.id);
@@ -1822,7 +1819,7 @@ export function App() {
   // Fork: the new task (chat up to the message, the message in its reply box) shows and opens at once.
   const forkTask = useCallback(
     (from: Task, evId: string) => {
-      const evs = events[from.id] ?? [];
+      const evs = eventsOf(from.id) ?? [];
       const at = evs.findIndex((e) => e.id === evId);
       const ev = evs[at];
       if (!ev || ev.kind !== "user") return;
@@ -1849,7 +1846,7 @@ export function App() {
       } catch {
         // storage blocked
       }
-      setEvents((all) => ({ ...all, [id]: evs.slice(0, at).filter((e) => !("local" in e && e.local)) }));
+      storeChat(id, evs.slice(0, at).filter((e) => !("local" in e && e.local)));
       setSelected(id);
       flash(tr("Forked into a new task"), { undo: true });
       record(tr("Forked {title}", { title: quote(from.title) }), async () => {
@@ -2528,8 +2525,8 @@ export function App() {
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
         const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
         // A loaded chat asks only for what changed since its version (syncChat).
-        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) {
-          if (eventsRef.current[id] && !evErrorsRef.current[id]) syncChatRef.current(id);
+        for (const id of reloadOnReconnect(loadedChats(), open, Object.keys(evErrorsRef.current))) {
+          if (hasChat(id) && !evErrorsRef.current[id]) syncChatRef.current(id);
           else loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
         }
       };
@@ -2563,20 +2560,11 @@ export function App() {
           if (note) {
             if (!notifyTeammate(note, msg.taskId)) flashRef.current(note);
           }
-          setEvents((all) => {
-            const list = all[msg.taskId];
-            if (!list) return all;
-            const i = list.findIndex((ev) => ev.id === msg.event.id);
-            const next = list.slice();
-            // Rewound or cancelled: gone from the chat (and from the number keys).
-            if (msg.event.hidden) {
-              if (i !== -1) next.splice(i, 1);
-            } else if (i === -1) next.push(msg.event);
-            else next[i] = msg.event;
-            return { ...all, [msg.taskId]: next };
-          });
+          // Into the loaded chat (rewound or cancelled: out of it, and out of the number keys). Only what shows that chat
+          // draws again (web/eventstore.ts).
+          liveEvent(msg.taskId, msg.event);
           // The chat's version moves with its live events (server/store.ts eventsVersion), for the next reconnect's delta.
-          if (typeof msg.rev === "string" && eventsRef.current[msg.taskId] && newerVersion(msg.rev, versionsRef.current.get(msg.taskId))) versionsRef.current.set(msg.taskId, msg.rev);
+          if (typeof msg.rev === "string" && hasChat(msg.taskId) && newerVersion(msg.rev, versionsRef.current.get(msg.taskId))) versionsRef.current.set(msg.taskId, msg.rev);
         } else if (msg.type === "secrets") {
           // My secrets changed (server/routes/secrets.ts): the shared needs-you count.
           loadNeedsRef.current();
@@ -2798,6 +2786,9 @@ export function App() {
   const task = sideMove ? sideMove.main : taskOpen;
   // The open task's handlers act on it unless they get another one (the side chat in the side panel).
   const selTask = task;
+  // An Inbox thread's session shows beside the thread: its chat is one of the chats App draws for (watchChats).
+  const shownId = task?.id ?? null;
+  useEffect(() => setShownChat(shownId !== selected ? shownId : null), [shownId, selected]);
   // Side chats (web/sidechats.ts): the open chat's main task has the sidebar row; its tabs are the main chat and these.
   // A session started from an Inbox message is always shown with its message: the thread on the left, the session on
   // the right, however it was opened (the Inbox, a list row, J/K, Next, a push).
@@ -2836,6 +2827,7 @@ export function App() {
   }, [sideMoveId]);
   // The side chat in the side panel in full (its slash commands), like the open task (below).
   const sideChatId = sideChat?.id ?? null;
+  useEffect(() => setSidePanelChat(sideChatId), [sideChatId]);
   const sideFull = useRef(new Set<string>());
   useEffect(() => {
     if (!sideChatId || sideFull.current.has(sideChatId) || pendingTasks.has(sideChatId)) return;
@@ -3385,7 +3377,7 @@ export function App() {
     for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
     for (const id of want) {
       const open = id === selected || id === task?.id || id === sideChatId;
-      if (!eventsRef.current[id]) loadEvents(id, open, false, !open);
+      if (!hasChat(id)) loadEvents(id, open, false, !open);
       // Loaded ahead with only its end: opening it loads the whole chat (the end shows at once meanwhile).
       else if (open && partialRef.current.has(id)) loadEvents(id, true, true);
     }
@@ -3610,7 +3602,7 @@ export function App() {
   const recordSent = useCallback(
     (taskId: string, text: string, what: string) =>
       record(what, async () => {
-        const ev = [...(eventsRef.current[taskId] ?? [])].reverse().find((e) => e.kind === "user" && (e as { queued?: boolean }).queued && e.text.trim() === text.trim());
+        const ev = [...(storedChat(taskId) ?? [])].reverse().find((e) => e.kind === "user" && (e as { queued?: boolean }).queued && e.text.trim() === text.trim());
         if (!ev) throw new Error(tr("The agent already read it."));
         await patchNowRef.current(taskId, ev.id, { hidden: "cancelled" }, () => api.cancelQueued(taskId, ev.id));
         keepDraft(taskId, text);
@@ -3816,7 +3808,7 @@ export function App() {
       const r = await api.openSideChat(mainTask.id);
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
-      setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
+      if (!hasChat(r.task.id)) storeChat(r.task.id, []);
       if (phone) {
         // A phone has no side panel: the side chat opens in the chat's place, with the tabs on top (SideTabs.tsx).
         openOnSelect.current = r.task.id;
@@ -7160,7 +7152,7 @@ export function App() {
       setPhoneChat(true);
     },
     onTick: (t: Task, i: number, done = true) => {
-      const card = [...(events[t.id] ?? [])].reverse().find((e) => e.kind === "done");
+      const card = [...(eventsOf(t.id) ?? [])].reverse().find((e) => e.kind === "done");
       const todos = card?.kind === "done" ? card.todos?.map((x, j) => (j === i ? { ...x, done } : x)) : undefined;
       const call = () => api.todo(t.id, i, done);
       return card && todos ? patchNow(t.id, card.id, { todos }, call) : call();
