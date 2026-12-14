@@ -98,6 +98,25 @@ test('the phone starts a task that waits for room and says the computer closes',
   assert.equal(ok('POST', '/api/mac/closing'), true);
 });
 
+test('Your computer on the phone: every computer, Make default, Forget, and asking the computer about its guard', () => {
+  assert.equal(ok('GET', '/api/mac'), true);
+  assert.equal(ok('POST', '/api/mac/primary'), true);
+  assert.equal(ok('POST', '/api/mac/unpair'), true);
+  // These only ask the computer: it switches its guard or forgets the phone after its own Touch ID (macguard.ts).
+  assert.equal(ok('POST', '/api/mac/guard'), true);
+  assert.equal(ok('POST', '/api/mac/guard/forget'), true);
+  for (const [m, p] of [
+    ['GET', '/api/mac/primary'],
+    ['GET', '/api/mac/unpair'],
+    ['GET', '/api/mac/guard'],
+    ['GET', '/api/mac/guard/forget'],
+    ['POST', '/api/mac/guard/off'],
+    ['POST', '/api/mac/guard/forget/x'],
+    ['POST', '/api/mac/rename'],
+    ['POST', '/api/mac/unpair/x'],
+  ]) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
 test('the phone reads providers, adds one (the route lets only an admin add more than a default) and sets a key', () => {
   assert.equal(ok('GET', '/api/providers'), true);
   assert.equal(ok('POST', '/api/providers'), true);

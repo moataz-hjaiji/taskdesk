@@ -454,11 +454,14 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'care') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'settings' && method === 'POST');
   // Bug reports to the Taskdesk team (routes/reports.ts): the list, a preview, sending, an offered report.
   if (parts[1] === 'bug-reports') return (parts.length === 2 && (method === 'GET' || method === 'POST')) || (parts.length === 3 && (parts[2] === 'preview' || parts[2] === 'github' ? method === 'POST' : parts[2] !== 'offer' && method === 'GET'));
-  // The Mac channel: the paired computer, the log, "Run on my computer without asking" and "I'm closing my computer"
-  // (pairing and unpairing stay on the web).
-  // The phone is the person's own: it may also allow or refuse a computer that waits, and undo a refusal.
+  // The Mac channel: the paired computers, the log, "Run on my computer without asking" and "I'm closing my computer".
+  // The phone is the person's own (its bearer token, never an agent): it may also allow or refuse a computer that waits,
+  // undo a refusal, make a computer the default, forget one (after the phone's own Face ID or biometrics), and ask the
+  // computer to switch Approve commands first or to forget the paired phone. Those two only ask: the computer decides
+  // with its own Touch ID (routes/mac.ts, macguard.ts setMacGuard, forgetMacPhone). The phone's own signed way to turn
+  // the guard off is /api/vault/mac/unpair (vaultRoute).
   // Settings › Maintenance › Update settings: the update channel of a paired computer (the route refuses agents).
-  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing' || parts[2] === 'pairing' || parts[2] === 'update-channel') && method === 'POST') || (parts.length === 4 && parts[2] === 'refused' && parts[3] === 'forget' && method === 'POST');
+  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ['auto', 'closing', 'pairing', 'primary', 'unpair', 'guard', 'update-channel'].includes(parts[2]) && method === 'POST') || (parts.length === 4 && ((parts[2] === 'refused' && parts[3] === 'forget') || (parts[2] === 'guard' && parts[3] === 'forget')) && method === 'POST');
   // The brief of a task that connects one service of the catalog (Settings › Connectors › Connect a service).
   if (parts[1] === 'connectors' && parts.length === 3 && parts[2] === 'prompt') return method === 'GET';
   // Logins: the person's connector logins and keys (names only), log in again, replace or check a key.
