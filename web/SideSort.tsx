@@ -7,9 +7,8 @@ import type { ProjectAppearance, Sidebar, SidebarProject } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { NO_FOLDER, addFolder, removeFolder, updateProject } from './sidesort.ts';
-import { Button, Dialog, IconButton } from './ui.tsx';
+import { Button, Dialog, IconButton, Select } from './ui.tsx';
 import { Textarea } from './components/ui/textarea.tsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/ui/select.tsx';
 import { Input } from './components/ui/input.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/dropdown-menu.tsx';
 import { PointMenu } from './SessionMenu.tsx';
@@ -130,25 +129,11 @@ export function ProjectSettings({ project, onClose, onSave }: { project: Sidebar
         </label>
         <div className="sidebar-project-field">
           <span>{tr("Project icon")}</span>
-          <Select value={icon ?? "default"} onValueChange={(value) => setIcon(value === "star" || value === "code" ? value : undefined)}>
-            <SelectTrigger aria-label={tr("Project icon")}><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default">{tr("Folder")}</SelectItem>
-              <SelectItem value="star">{tr("Star")}</SelectItem>
-              <SelectItem value="code">{tr("Code")}</SelectItem>
-            </SelectContent>
-          </Select>
+          <Select value={icon ?? "default"} ariaLabel={tr("Project icon")} onChange={(value) => setIcon(value === "star" || value === "code" ? value : undefined)} options={[{ value: "default", label: tr("Folder") }, { value: "star", label: tr("Star") }, { value: "code", label: tr("Code") }]} />
         </div>
         <div className="sidebar-project-field">
           <span>{tr("Project color")}</span>
-          <Select value={color ?? "default"} onValueChange={(value) => setColor(value === "green" || value === "amber" ? value : undefined)}>
-            <SelectTrigger aria-label={tr("Project color")}><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default">{tr("Default")}</SelectItem>
-              <SelectItem value="green">{tr("Green")}</SelectItem>
-              <SelectItem value="amber">{tr("Amber")}</SelectItem>
-            </SelectContent>
-          </Select>
+          <Select value={color ?? "default"} ariaLabel={tr("Project color")} onChange={(value) => setColor(value === "green" || value === "amber" ? value : undefined)} options={[{ value: "default", label: tr("Default") }, { value: "green", label: tr("Green") }, { value: "amber", label: tr("Amber") }]} />
         </div>
         <div className="sidebar-project-settings-actions">
           <Button onClick={onClose}>{tr("Cancel")}</Button>
