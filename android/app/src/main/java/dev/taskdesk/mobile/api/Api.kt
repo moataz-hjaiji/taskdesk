@@ -326,7 +326,10 @@ class Api(private val pairing: Pairing) {
         json.decodeFromString(ListSerializer(AccountUsage.serializer()), sendRaw(if (refresh) "/api/accounts?refresh=1" else "/api/accounts", "GET", null, slow = refresh))
     /** Adding a Claude account on a shared server (accounts.ts `startAddAccount`, the web's AddAccount in Team.tsx):
      *  start with its email, ask for the state until Claude's sign-in link is there, then send the code that page shows. */
-    suspend fun addAccount(email: String): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add", "POST", mapOf("email" to email)))
+    suspend fun addAccount(email: String): AddAccountFlow = addAccount(mapOf("email" to email))
+    /** The same with the web's whole body: `email`, or `account` (sign an account here in again), and `connectors` (a full
+     *  login that brings the person's claude.ai connectors). */
+    suspend fun addAccount(body: Map<String, Any?>): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add", "POST", body))
     suspend fun addAccountStatus(id: String): AddAccountFlow = json.decodeFromString(AddAccountFlow.serializer(), send("/api/accounts/add/${enc(id)}", "POST", emptyMap()))
     suspend fun addAccountCode(id: String, code: String): AddAccountFlow =
         json.decodeFromString(AddAccountFlow.serializer(), sendRaw("/api/accounts/add/${enc(id)}/code", "POST", encode(mapOf("code" to code)).toString().toRequestBody(JSON_TYPE), slow = true))

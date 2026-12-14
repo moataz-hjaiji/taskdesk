@@ -117,6 +117,8 @@ class SettingsActions(
     val models: (suspend () -> List<dev.taskdesk.mobile.api.Model>)? = null,
     /** Settings › Agent browser › Live view: the server browser's live view (the Browser tab). */
     val openBrowser: (() -> Unit)? = null,
+    /** The app's connection to the server: Settings › AI providers signs a Claude account in again with it (AddClaude). null: the demo. */
+    val api: (() -> dev.taskdesk.mobile.api.Api)? = null,
 )
 
 /** Which page of Settings is open (Profile, Sessions, Notifications, Voice, App, AI providers, Maintenance, its reported bugs,

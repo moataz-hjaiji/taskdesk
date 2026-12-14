@@ -380,7 +380,15 @@ data class ChatEvent(
     val key: String? = null,
     /** Signs in with an account of its own ("ChatGPT", "Google") in a terminal instead of a key. */
     val signIn: String? = null,
+    /** A shared server: the people's own accounts of this provider and who may use each (Sharing, admins only). */
+    val accountGrants: List<AccountGrant>? = null,
+    /** My order of those accounts (the first one my tasks use). */
+    val accountOrder: List<String>? = null,
+    /** The person whose account my tasks use here, when it is not my own. */
+    val sharedFrom: String? = null,
 ) {
+    /** One account of a provider on a shared server: whose it is (`source`), its owner (a person or "company") and who it is shared with ("*": everyone). */
+    @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
 }
 @Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
@@ -409,9 +417,22 @@ data class ChatEvent(
     val rank: Int? = null,
     val checkedAt: Double? = null,
     val tasks: List<TaskRef>? = null,
+    /** A shared server: a person id or "company", and who it is shared with (person ids, "*": everyone). */
+    val owner: String? = null,
+    val sharedWith: List<String>? = null,
+    /** Its usage cap per window (%): tasks stop using it there; null: none. */
+    val cap: Cap? = null,
+    /** A full login of its owner: their tasks get their claude.ai connectors. */
+    val connectors: Boolean? = null,
+    val org: String? = null,
+    /** Whether a token is stored for it; null from an older server. */
+    val hasToken: Boolean? = null,
 ) {
     @Serializable data class TaskRef(val id: String = "", val title: String = "")
-    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null, val at: Double? = null)
+    @Serializable data class Cap(val fiveHour: Int? = null, val sevenDay: Int? = null)
+    /** Extra usage on claude.ai: on or off and, when known, what it used and its limit (in the currency's minor unit). */
+    @Serializable data class Extra(val enabled: Boolean = false, val usedMinor: Long? = null, val limitMinor: Long? = null, val currency: String? = null)
+    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null, val at: Double? = null, val extra: Extra? = null)
     @Serializable data class Win(val pct: Double = 0.0, val resetsAt: Double? = null)
     val title: String get() = name ?: email
     /** ok | limited | problem | rejected | no-token: as a shared server says it, else from the other fields (a single computer). */

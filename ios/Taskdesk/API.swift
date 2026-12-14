@@ -1300,11 +1300,13 @@ struct API {
     }
     /// Adding a Claude account on a shared server (accounts.ts `startAddAccount`, the web's `AddAccount` in Team.tsx):
     /// start with the account's email (or `account` to sign a known one in again), ask for the state until it has
-    /// Claude's sign-in link, then send the code that page shows. Never a token in an answer.
-    func addAccount(email: String? = nil, account: String? = nil) async throws -> AddAccountFlow {
+    /// Claude's sign-in link, then send the code that page shows. Never a token in an answer. `connectors`: a full
+    /// sign-in of the person's own account, so their tasks get their claude.ai connectors (server/claudelogin.ts).
+    func addAccount(email: String? = nil, account: String? = nil, connectors: Bool = false) async throws -> AddAccountFlow {
         var body: [String: Any] = [:]
         if let email { body["email"] = email }
         if let account { body["account"] = account }
+        if connectors { body["connectors"] = true }
         return try JSONDecoder().decode(AddAccountFlow.self, from: await send("/api/accounts/add", method: "POST", body: body, timeout: 30))
     }
     func addAccountStatus(_ id: String) async throws -> AddAccountFlow {
