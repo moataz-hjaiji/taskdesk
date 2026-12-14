@@ -60,3 +60,17 @@ export function rowOf(items: readonly Row[], id: string): number {
   }
   return -1;
 }
+
+/** The id of a chat's first row (its first event, or a run's first tool call), to notice rows put in front of it. */
+export function firstId(items: readonly Row[]): string | undefined {
+  const it = items[0];
+  return it ? (it.type === 'event' ? it.ev.id : it.tools[0]?.id ?? it.id) : undefined;
+}
+
+/** How many rows came in front of the row that was first (`first`, firstId): an older page put before the chat. The
+ *  drawn window keeps its newest rows then, instead of growing by the whole page (liveCount counts growth as new rows). */
+export function grownInFront(items: readonly Row[], first: string | undefined): number {
+  if (!first || firstId(items) === first) return 0;
+  const at = rowOf(items, first);
+  return at > 0 ? at : 0;
+}

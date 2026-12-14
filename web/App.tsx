@@ -20,9 +20,9 @@ import {
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { chatOf as storedChat, hasChat, liveEvent, loadedChats, setChat as storeChat, updateChat } from "./eventstore.ts";
-import { applyDelta, chatLoadError, newerVersion, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
-import { CHAT_TAIL } from "./chattail.ts";
+import { chatOf as storedChat, hasChat, liveEvent, loadedChats, olderOf, partStart, setChat as storeChat, setOlder, updateChat } from "./eventstore.ts";
+import { applyDelta, chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
+import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND, fold, hasFolded } from "./find.ts";
 import { TO_NEWEST } from "./ChatScroll.tsx";
@@ -455,8 +455,14 @@ export function App() {
   selectedRef.current = selected;
   // Loads of chat events: at most two at a time, the open task jumps the queue.
   const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0, tries: new Map<string, number>(), ahead: new Set<string>() });
-  // Chats loaded ahead with only their end (web/chattail.ts): the whole chat loads when the task opens.
+  // Chats loaded ahead with only their short end (web/chattail.ts CHAT_TAIL): a page loads when the task opens.
   const partialRef = useRef(new Set<string>());
+  // When each loaded chat was last shown: the memory cap cuts the ones looked at longest ago first (chatload.ts).
+  const shownAtRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    const now = Date.now();
+    for (const id of watchChats) shownAtRef.current.set(id, now);
+  }, [watchChats]);
   // Chats whose load failed and that have nothing to show yet: the chat shows the error with Try again instead of
   // endless placeholders (#1322).
   const [evErrors, setEvErrors] = useState<Record<string, string>>({});
@@ -485,14 +491,16 @@ export function App() {
         const next = q.queue.shift()!;
         q.running++;
         const before = new Set((storedChat(next) ?? []).map((e) => e.id));
-        // Loading ahead takes only the chat's end; the open task (also when it opened while waiting) the whole chat.
+        // Loading ahead takes only the chat's short end; the open task (also when it opened while waiting) a page of
+        // its end, and older pages as the person scrolls up (loadOlder). A whole chat of a Bot was 40 MB in one answer.
         const ahead = q.ahead.has(next);
         q.ahead.delete(next);
         const tail = ahead && next !== selectedRef.current;
-        (tail ? api.eventsTail(next, CHAT_TAIL) : api.eventsFull(next))
-          .then(({ events: evs, older, version }) => {
-            if (older > 0) partialRef.current.add(next);
+        api.eventsTail(next, tail ? CHAT_TAIL : CHAT_PAGE)
+          .then(({ events: evs, older, version, from }) => {
+            if (tail && older > 0) partialRef.current.add(next);
             else partialRef.current.delete(next);
+            setOlder(next, { older, from });
             // Live events that came while this load ran are not in its answer yet: keep them. The chat counts as loaded
             // at once (the store is not React state), so a load asked for meanwhile does not fetch it a second time.
             updateChat(next, (cur) => {
@@ -528,8 +536,9 @@ export function App() {
           .finally(() => {
             q.running--;
             q.busy.delete(next);
-            // Opened while its end loaded: now the whole chat.
+            // Opened while its short end loaded: now a page.
             if (tail && next === selectedRef.current && partialRef.current.has(next)) loadEvents(next, true, true);
+            trimRef.current();
             pump();
           });
       }
@@ -545,13 +554,46 @@ export function App() {
     api.eventsSince(id, version)
       .then((d) => {
         if (!("events" in d)) return reload();
-        updateChat(id, (list) => (list ? applyDelta(list, d) : list));
+        updateChat(id, (list) => (list ? applyDelta(list, d, partStart(id)) : list));
         if (newerVersion(d.version, versionsRef.current.get(id))) versionsRef.current.set(id, d.version!);
         chatLoadedRef.current(id);
       })
       .catch(reload);
   }, [loadEvents]);
   syncChatRef.current = syncChat;
+  // The next older page of a chat loaded in part (scrolling up, "Show earlier"); `all`: every page (a jump to a quote
+  // or a search that needs the whole chat). One load per chat at a time.
+  const olderLoads = useRef(new Map<string, Promise<void>>());
+  const loadOlder = useCallback((id: string, all = false): Promise<void> => {
+    const running = olderLoads.current.get(id);
+    if (running) return all ? running.then(() => loadOlder(id, true)) : running;
+    const o = olderOf(id);
+    if (!o?.from) return Promise.resolve();
+    const from = o.from;
+    const p = api.eventsBefore(id, from, CHAT_PAGE)
+      .then((page) => {
+        updateChat(id, (list) => (list ? prependPage(list, from, page.events) : list));
+        setOlder(id, { older: page.older, from: page.from });
+      })
+      .finally(() => olderLoads.current.delete(id));
+    olderLoads.current.set(id, p);
+    return all ? p.then(() => (olderOf(id) ? loadOlder(id, true) : undefined)) : p;
+  }, []);
+  // The memory cap (chatload.ts chatsToTrim): loaded chats hold at most CHAT_CAP events together; the ones looked at
+  // longest ago are cut back to their end. A shown chat is never cut.
+  const trimRef = useRef(() => {});
+  trimRef.current = () => {
+    const keep = new Set([selectedRef.current, ...watchChats].filter((x): x is string => !!x));
+    const chats = loadedChats().map((id) => ({ id, size: storedChat(id)?.length ?? 0, seen: shownAtRef.current.get(id) ?? 0 }));
+    for (const id of chatsToTrim(chats, keep, CHAT_CAP, CHAT_TAIL)) {
+      const list = storedChat(id);
+      const cut = list && trimChat(list, CHAT_TAIL);
+      if (!cut) continue;
+      storeChat(id, cut.events);
+      setOlder(id, { older: (olderOf(id)?.older ?? 0) + list.length - cut.events.length, from: cut.from });
+      partialRef.current.add(id);
+    }
+  };
   // The agents' streamed text lives in web/streamstore.ts: only the open chat's stream bubble draws it.
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
@@ -7196,6 +7238,7 @@ export function App() {
       events={events[task.id]}
       loadError={evErrors[task.id]}
       onRetryLoad={() => loadEvents(task.id, true, true)}
+      onOlder={(all) => loadOlder(task.id, all)}
       info={info[task.id] ?? null}
       panelOpen={detailsShown}
       composerRef={composerRef}
@@ -7326,6 +7369,7 @@ export function App() {
       events={events[sideChat.id]}
       loadError={evErrors[sideChat.id]}
       onRetryLoad={() => loadEvents(sideChat.id, true, true)}
+      onOlder={(all) => loadOlder(sideChat.id, all)}
       info={info[sideChat.id] ?? info[mainTask.id] ?? null}
       panelOpen={false}
       composerRef={sideComposerRef}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRST_PAINT, MARK_REACH, MORE, NEAR_TOP, TRIM, WINDOW, countFor, liveCount, moreCount, openCount, rowOf, wantsMore } from './chatwindow.ts';
+import { FIRST_PAINT, MARK_REACH, MORE, NEAR_TOP, TRIM, WINDOW, countFor, liveCount, moreCount, openCount, rowOf, wantsMore, firstId, grownInFront } from './chatwindow.ts';
 
 test('a chat opens with its end first, then the window', () => {
   assert.ok(FIRST_PAINT < WINDOW);
@@ -50,4 +50,15 @@ test('liveCount widens the window for new rows and shrinks it at the bottom afte
   assert.deepEqual(liveCount(300, TRIM + 50, false), { draw: 300 + TRIM + 50, reset: false });
   // Rows went away (rewound): count again from here.
   assert.deepEqual(liveCount(300, -3, true), { draw: 300, reset: true });
+});
+
+test('rows put in front of the first row are counted, also when its tool run grew', () => {
+  const ev = (id: string) => ({ type: 'event' as const, ev: { id } });
+  const run = (...ids: string[]) => ({ type: 'tools' as const, id: ids[0], tools: ids.map((id) => ({ id })) });
+  const before = [ev('m3'), ev('m4')];
+  assert.equal(firstId(before), 'm3');
+  assert.equal(grownInFront([ev('m1'), ev('m2'), ...before], 'm3'), 2);
+  assert.equal(grownInFront(before, 'm3'), 0);
+  assert.equal(grownInFront([ev('m0'), run('t1', 't2'), ev('m4')], 't2'), 1);
+  assert.equal(grownInFront(before, undefined), 0);
 });

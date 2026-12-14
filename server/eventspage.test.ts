@@ -46,6 +46,9 @@ test('the end brings the newest older question and done card along, in chat orde
   const p = store.eventsPage(t.id, { limit: 2 });
   assert.deepEqual(texts(p.events), ['done', 'ask', 'm1', 'm2']);
   assert.equal(p.older, 2);
+  // The next older page starts before the page's own run, not before the cards it brought along.
+  assert.equal(p.from, p.events[2].id);
+  assert.deepEqual(texts(store.eventsPage(t.id, { limit: 10, before: p.from }).events), ['ask', 'done', 'ask', 'm0']);
   // No older card of a kind the page already has.
   store.addEvent(t.id, card);
   assert.deepEqual(texts(store.eventsPage(t.id, { limit: 2 }).events), ['done', 'm2', 'ask']);

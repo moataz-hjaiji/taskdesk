@@ -77,7 +77,8 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
-import { FIRST_PAINT, MORE, countFor, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
+import { FIRST_PAINT, MORE, countFor, firstId, grownInFront, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
+import { useOlder } from "./eventstore.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
 import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
@@ -1580,6 +1581,8 @@ export function Chat(props: {
   /** The chat's load failed and it has no events yet: the error with Try again instead of placeholders (#1322). */
   loadError?: string;
   onRetryLoad?: () => void;
+  /** Loads the next older page of a chat loaded in part (App.tsx loadOlder); `all`: every page. */
+  onOlder?: (all?: boolean) => Promise<void>;
   setupSession?: boolean;
   info: GitInfo | null;
   panelOpen: boolean;
@@ -1916,6 +1919,8 @@ export function Chat(props: {
     if (!el) {
       // Not drawn (older than the chat's window, chatwindow.ts): draw down to it, then jump there.
       const at = rowOf(items, id);
+      // Not loaded yet (a chat loaded in part): load the rest, then jump.
+      if (at < 0 && older > 0 && props.onOlder) return whenAll(() => latest.current?.scrollToEvent(id, mark));
       if (at < 0 || items.length - at <= drawnRef.current) return false;
       setCount((c) => countFor(at, items.length, Math.max(c, drawnRef.current)));
       pendingJump.current = { id, mark };
@@ -1934,12 +1939,28 @@ export function Chat(props: {
   };
   const jumpToQuote = (q: Quote, reply: string) => {
     const src = sourceOf(quotable, q, reply);
+    if (!src && older > 0 && props.onOlder) return void whenAll(() => latest.current?.jumpToQuote(q, reply));
     if (!src || !scrollToEvent(src.id)) flashNote(tr("That message is no longer in this chat"));
   };
   // A long chat draws a window of its newest rows (chatwindow.ts): its end in the first frame, so the task opens at
   // once, the window right after it, older rows when the person scrolls near the top. Drawing all of a Bot's 2,600
   // rows (100,000 nodes) blocked the window for seconds, and every restyle of the page after it for 1.5 s more.
   const [count, setCount] = useState(FIRST_PAINT);
+  // A chat loaded in part (App.tsx: a page of its end): how many older events the service still has.
+  const older = useOlder(task.id);
+  // What runs once the whole chat is loaded (a jump to a message that is not loaded yet).
+  const afterAll = useRef<(() => void) | null>(null);
+  const whenAll = (fn: () => void) => {
+    afterAll.current = fn;
+    props.onOlder?.(true).catch(() => flashNote(tr("The chat did not load")));
+    return true;
+  };
+  useEffect(() => {
+    const fn = afterAll.current;
+    if (!fn || older > 0) return;
+    afterAll.current = null;
+    requestAnimationFrame(fn);
+  }, [older, events]);
   const opened = useRef(false);
   const pendingJump = useRef<{ id: string; mark: boolean } | null>(null);
   const loaded = !!events;
@@ -1965,6 +1986,11 @@ export function Chat(props: {
   // The chat's "at the bottom" ref (ChatScroll.tsx), known from the first render on.
   const stuckRef = useRef<{ current: boolean } | null>(null);
   if (base.current.count !== count) base.current = { count, len: items.length };
+  // An older page put in front draws nothing new by itself: the window keeps its newest rows.
+  const firstRow = useRef(firstId(items));
+  const front = grownInFront(items, firstRow.current);
+  if (front) base.current = { count: base.current.count, len: base.current.len + front };
+  firstRow.current = firstId(items);
   const win = liveCount(count, items.length - base.current.len, stuckRef.current?.current ?? true);
   if (win.reset) base.current = { count, len: items.length };
   const drawn = win.draw;
@@ -1974,7 +2000,25 @@ export function Chat(props: {
   const hiddenRows = items.length - shown.length;
   const itemsLenRef = useRef(items.length);
   itemsLenRef.current = items.length;
-  const showEarlier = useCallback(() => setCount((c) => moreCount(Math.max(c, drawnRef.current), itemsLenRef.current)), []);
+  const olderRef = useRef(older);
+  olderRef.current = older;
+  const onOlderRef = useRef(props.onOlder);
+  onOlderRef.current = props.onOlder;
+  // Every loaded row drawn: the next older page first (App.tsx loadOlder), then more rows once it is in.
+  const moreAfterLoad = useRef(false);
+  const showEarlier = useCallback(() => {
+    if (drawnRef.current >= itemsLenRef.current && olderRef.current > 0 && onOlderRef.current) {
+      moreAfterLoad.current = true;
+      onOlderRef.current().catch(() => (moreAfterLoad.current = false));
+      return;
+    }
+    setCount((c) => moreCount(Math.max(c, drawnRef.current), itemsLenRef.current));
+  }, []);
+  useEffect(() => {
+    if (!moreAfterLoad.current || drawnRef.current >= itemsLenRef.current) return;
+    moreAfterLoad.current = false;
+    setCount((c) => moreCount(Math.max(c, drawnRef.current), itemsLenRef.current));
+  }, [items.length]);
   // A jump to a row that was not drawn yet (scrollToEvent): once it is drawn.
   useEffect(() => {
     const j = pendingJump.current;
@@ -2005,6 +2049,11 @@ export function Chat(props: {
   const [rewindAt, setRewindAt] = useState<string | null>(null);
   // ⌘F: the find bar over this chat (App sends OPEN_FIND; a second ⌘F focuses the open bar again).
   const [finding, setFinding] = useState(false);
+  // ⌘F searches the whole chat: a chat loaded in part loads its older pages first.
+  useEffect(() => {
+    if (finding && older > 0) props.onOlder?.(true).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finding]);
   useEffect(() => {
     const open = () => mine() && setFinding(true);
     window.addEventListener(OPEN_FIND, open);
@@ -2965,7 +3014,8 @@ export function Chat(props: {
         ref={scrollRef}
         onScroll={(e) => {
           scroll.onScroll();
-          if (wantsMore(e.currentTarget.scrollTop, drawn, items.length)) showEarlier();
+          // A chat loaded in part counts one row more: scrolling up to its top loads the next older page.
+          if (wantsMore(e.currentTarget.scrollTop, drawn, items.length + (older > 0 ? 1 : 0))) showEarlier();
         }}
       >
         <div className="chat-body-wrap">
@@ -2984,10 +3034,10 @@ export function Chat(props: {
             </div>
           ) : (
             <>
-              {hiddenRows > 0 && (
+              {(hiddenRows > 0 || older > 0) && (
                 <div className="chat-earlier">
                   <Button size="sm" variant="ghost" onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
-                    {hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
+                    {hiddenRows === 0 ? tr("Show earlier items") : hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
                   </Button>
                 </div>
               )}

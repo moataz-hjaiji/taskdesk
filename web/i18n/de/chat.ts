@@ -176,6 +176,7 @@ export const DE_CHAT: Record<string, string> = {
   "Show the agent's answer": 'Antwort des Agenten zeigen',
   "Show 1 earlier item": '1 früheren Eintrag zeigen',
   "Show {n} earlier items": '{n} frühere Einträge zeigen',
+  "Show earlier items": 'Frühere Einträge zeigen',
   "Scrolling up shows them too": 'Hochscrollen zeigt sie auch',
   '1 reply': '1 Antwort',
   '{n} replies': '{n} Antworten',

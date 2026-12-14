@@ -1070,7 +1070,9 @@ export const eventsVersion = (taskId: string): string => `${BOOT}.${eventsRev(ta
  *  `before` (the chat's end when none). The chat's end also brings the newest question and done card when they are
  *  older (as web/chattail.ts: the dock and the list read them). `older`: visible events before the page that are not
  *  in it. A `before` the chat does not have gives an empty page. */
-export function eventsPage(taskId: string, o: { limit: number; before?: string }): { events: ChatEvent[]; older: number; version: string } {
+/** `from`: the oldest event of the page's own run of events (the open cards it brings along may be older), the `before`
+ *  of the next older page. */
+export function eventsPage(taskId: string, o: { limit: number; before?: string }): { events: ChatEvent[]; older: number; version: string; from?: string } {
   const list = storedEvents(taskId);
   const version = eventsVersion(taskId);
   let end = list.length;
@@ -1081,6 +1083,7 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
   const at: number[] = [];
   let i = end - 1;
   for (; i >= 0 && at.length < o.limit; i--) if (!list[i].hidden) at.push(i);
+  const from = at.length ? list[at[at.length - 1]].id : undefined;
   let older = 0;
   for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
   if (!o.before && older) {
@@ -1096,7 +1099,7 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
   }
   at.sort((a, b) => a - b);
   const owner = getTask(taskId)?.owner;
-  return { events: at.map((k) => normalizeEvent(list[k], owner)), older, version };
+  return { events: at.map((k) => normalizeEvent(list[k], owner)), older, version, ...(from ? { from } : {}) };
 }
 
 /** What changed in a task's chat after `since` (a version of eventsVersion): the new and changed visible events in

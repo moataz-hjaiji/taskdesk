@@ -471,14 +471,20 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
 export const EVENTS_TIMEOUT_MS = 20_000;
 
 /** A chat or a page of it as the events route answers it; `version` only from a service that has versions. */
-export type EventsPage = { events: ChatEvent[]; older: number; version?: string };
+/** `from`: the oldest event of the page's own run (the `before` of the next older page; cards it brought along are older). */
+export type EventsPage = { events: ChatEvent[]; older: number; version?: string; from?: string };
 /** An answer to `eventsSince`. */
 export type EventsDelta = { events: ChatEvent[]; removed: string[]; version?: string } | { reset: true; version?: string } | { whole: ChatEvent[] };
 function pageOf(v: unknown): EventsPage {
   // A service from before pages sends the whole chat as a list.
   if (Array.isArray(v)) return { events: asList<ChatEvent>(v, 'chat events'), older: 0 };
-  const o = (v ?? {}) as { events?: unknown; older?: unknown; version?: unknown };
-  return { events: asList<ChatEvent>(o.events, 'chat events'), older: typeof o.older === 'number' ? o.older : 0, ...(typeof o.version === 'string' ? { version: o.version } : {}) };
+  const o = (v ?? {}) as { events?: unknown; older?: unknown; version?: unknown; from?: unknown };
+  return {
+    events: asList<ChatEvent>(o.events, 'chat events'),
+    older: typeof o.older === 'number' ? o.older : 0,
+    ...(typeof o.version === 'string' ? { version: o.version } : {}),
+    ...(typeof o.from === 'string' ? { from: o.from } : {}),
+  };
 }
 
 function list<T>(url: string, what: string): Promise<T[]> {
@@ -727,6 +733,9 @@ const rawApi = {
   eventsFull: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events?v=1`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
   /** Only the chat's end, for loading a chat ahead (web/chattail.ts); `older` > 0: the whole chat is longer. */
   eventsTail: (id: string, n: number) => call<unknown>('GET', `/api/tasks/${id}/events?tail=${n}`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
+  /** The `n` events before `before` (an event id), the next older page of a chat loaded in part (scrolling up). */
+  eventsBefore: (id: string, before: string, n: number) =>
+    call<unknown>('GET', `/api/tasks/${id}/events?limit=${n}&before=${encodeURIComponent(before)}`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
   /** What changed in a chat after `version` (a reconnect): the new and changed events, the ids of the ones hidden since.
    *  `reset`: the version is not the service's (it restarted): load the chat again. A service from before deltas sends
    *  the whole chat: `whole`. */
