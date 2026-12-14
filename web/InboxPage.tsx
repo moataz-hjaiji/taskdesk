@@ -1784,7 +1784,7 @@ export function InboxThreadPane(props: {
       const rcpt = recipientsLine(mm?.to ?? m.to, mm?.cc, me, tr("Me"));
       const open = details === m.id;
       return (
-        <article key={m.id} className={`ib-msg ib-mail ${m.fromMe ? "me" : ""}`}>
+        <article key={m.id} className={`ib-item ib-msg ib-mail ${m.fromMe ? "me" : ""}`}>
           <div className="ib-msg-main">
             <header className="ib-mh">
               <button /* design-lint: allow the message head itself opens the addresses */ type="button" className="ib-mh-who" onClick={() => setDetails(open ? null : m.id)} aria-expanded={open} data-tip={tr("Show the addresses")}>
@@ -1864,7 +1864,7 @@ export function InboxThreadPane(props: {
           m={sm}
           view={slack}
           emoji={slackEmoji}
-          className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}
+          className={`ib-item ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}
           time={timeFull(m.at, now)}
           title={new Date(m.at).toLocaleString(loc())}
           fallback={<Avatar name={m.from} me={m.fromMe} />}
@@ -1873,7 +1873,7 @@ export function InboxThreadPane(props: {
         />
       );
     return (
-    <article key={m.id} className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}>
+    <article key={m.id} className={`ib-item ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}>
       <Avatar name={m.from} me={m.fromMe} />
       <div className="ib-msg-main">
         <header>
@@ -2038,13 +2038,13 @@ export function InboxThreadPane(props: {
             f.kind === "open" ? (
               msg(f.m)
             ) : f.kind === "line" ? (
-              <button key={f.m.id} type="button" className="ib-fold" onClick={() => openIds([f.m.id])}>
+              <button key={f.m.id} type="button" className="ib-item ib-fold" onClick={() => openIds([f.m.id])}>
                 <b>{f.m.fromMe ? tr("You") : f.m.from.replace(/\s*<.*>$/, "")}</b>
                 <span className="ib-fold-text">{readable(f.m.text).replace(/\s+/g, " ").slice(0, 200)}</span>
                 <span className="ib-at">{timeFull(f.m.at, now)}</span>
               </button>
             ) : (
-              <button key={`more-${f.ids[0]}`} type="button" className="ib-more" onClick={() => setUnfold(true)}>
+              <button key={`more-${f.ids[0]}`} type="button" className="ib-item ib-more" onClick={() => setUnfold(true)}>
                 <span>{dm ? (f.ids.length > 1 ? tr("↑ Show {n} earlier messages", { n: f.ids.length }) : tr("↑ Show {n} earlier message", { n: f.ids.length })) : tr("{n} more messages", { n: f.ids.length })}</span>
               </button>
             ),

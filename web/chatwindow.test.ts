@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRST_PAINT, MARK_REACH, MORE, NEAR_TOP, WINDOW, countFor, moreCount, openCount, rowOf, wantsMore } from './chatwindow.ts';
+import { FIRST_PAINT, MARK_REACH, MORE, NEAR_TOP, TRIM, WINDOW, countFor, liveCount, moreCount, openCount, rowOf, wantsMore } from './chatwindow.ts';
 
 test('a chat opens with its end first, then the window', () => {
   assert.ok(FIRST_PAINT < WINDOW);
@@ -39,4 +39,15 @@ test('rowOf finds a message and a tool call inside a run of tool calls', () => {
   assert.equal(rowOf(items, 't2'), 1);
   assert.equal(rowOf(items, 'b'), 2);
   assert.equal(rowOf(items, 'x'), -1);
+});
+
+test('liveCount widens the window for new rows and shrinks it at the bottom after TRIM', () => {
+  assert.deepEqual(liveCount(300, 0, true), { draw: 300, reset: false });
+  assert.deepEqual(liveCount(300, 5, true), { draw: 305, reset: false });
+  assert.deepEqual(liveCount(300, TRIM - 1, true), { draw: 300 + TRIM - 1, reset: false });
+  assert.deepEqual(liveCount(300, TRIM, true), { draw: 300, reset: true });
+  // Reading further up: never shrinks under the person's eyes.
+  assert.deepEqual(liveCount(300, TRIM + 50, false), { draw: 300 + TRIM + 50, reset: false });
+  // Rows went away (rewound): count again from here.
+  assert.deepEqual(liveCount(300, -3, true), { draw: 300, reset: true });
 });

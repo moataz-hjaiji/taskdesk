@@ -362,7 +362,7 @@ function StillWave({ id, seconds, done = 0 }: { id: string; seconds: number; don
   return (
     <span className="voice-still" aria-hidden="true">
       {bars.map((b, i) => (
-        <i key={i} className={done > 0 && i / bars.length < done ? "played" : undefined} style={{ height: `${Math.round(b * 100)}%` }} />
+        <i key={i} className={done > 0 && i / bars.length < done ? "vbar played" : "vbar"} style={{ height: `${Math.round(b * 100)}%` }} />
       ))}
     </span>
   );

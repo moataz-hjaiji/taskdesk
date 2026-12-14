@@ -160,8 +160,11 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .voice-state.pending { color: var(--live); }
 .voice-state.bad { color: var(--danger); }
 .msg-user.voice.pending .voice-still i { animation: voice-wave 1.3s ease-in-out infinite; }
-.msg-user.voice.pending .voice-still i:nth-child(3n) { animation-delay: 0.15s; }
-.msg-user.voice.pending .voice-still i:nth-child(3n + 1) { animation-delay: 0.3s; }
+/* Positional pseudo-classes only on a class, never on a tag or `*` (`i:nth-child`, `div:nth-child`): the browser checks such a
+   rule against every element of that tag and marks each parent, and then every row added to a long chat restyled all the
+   rows (~10 ms per live event). */
+.msg-user.voice.pending .voice-still .vbar:nth-child(3n) { animation-delay: 0.15s; }
+.msg-user.voice.pending .voice-still .vbar:nth-child(3n + 1) { animation-delay: 0.3s; }
 @keyframes voice-wave { 50% { opacity: 0.35; } }
 .voice-skel { display: grid; gap: 7px; padding: 4px 0 3px; }
 .voice-skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 9%, transparent) 0%, color-mix(in srgb, var(--ink) 18%, transparent) 50%, color-mix(in srgb, var(--ink) 9%, transparent) 100%); background-size: 200% 100%; animation: voice-shimmer 1.4s linear infinite; }
@@ -281,9 +284,10 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .working { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-muted); padding: 2px 0; }
 .working .link-btn { margin-left: 6px; }
 .skeleton-lines { display: flex; flex-direction: column; gap: 12px; }
-.skeleton-lines div { height: 14px; border-radius: var(--radius-2xs); background: linear-gradient(90deg, var(--surface-strong) 0%, var(--surface-hover) 50%, var(--surface-strong) 100%); background-size: 200% 100%; animation: td-shimmer 1.4s linear infinite; }
-.skeleton-lines div:nth-child(2) { width: 80%; }
-.skeleton-lines div:nth-child(3) { width: 60%; }
+/* A class on each line, not `div:nth-child` (see .vbar above). */
+.skeleton-line { height: 14px; border-radius: var(--radius-2xs); background: linear-gradient(90deg, var(--surface-strong) 0%, var(--surface-hover) 50%, var(--surface-strong) 100%); background-size: 200% 100%; animation: td-shimmer 1.4s linear infinite; }
+.skeleton-line.w80 { width: 80%; }
+.skeleton-line.w60 { width: 60%; }
 
 /* Plan and composer */
 .chat-foot { flex: none; padding: 0 28px 14px; }
@@ -299,7 +303,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .composer-hint { font-size: var(--fs-xs); line-height: 18px; color: var(--ink-muted); padding: 8px 4px 0; display: flex; gap: 4px 16px; align-items: center; flex-wrap: wrap; }
 .composer-hint kbd { height: 18px; min-width: 18px; padding: 0 5px; font-size: var(--fs-2xs); letter-spacing: 0.04em; color: var(--ink); }
 .hint-item { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
-.hint-item kbd + kbd { margin-left: -2px; }
+.hint-item kbd:not(:first-child) { margin-left: -2px; }
 .hint-btn { all: unset; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; border-radius: 5px; }
 .hint-btn:hover { color: var(--ink); }
 .hint-btn:hover kbd { border-color: var(--line-soft); }
@@ -1108,7 +1112,7 @@ div.out-row { cursor: default; }
 .team-steps span { width: 18px; height: 3px; border-radius: 2px; background: var(--surface-strong); }
 .team-steps span.on { background: var(--action); }
 .team-add-step { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); }
-.team-add-step > span:nth-child(2) { flex: 1; }
+.team-step-text { flex: 1; }
 .team-step-n { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-hover); font-size: var(--fs-2xs); font-weight: 600; color: var(--ink-muted); }
 .team-add .muted.small { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
 .team-dialog .composer-hint, .places-dialog .composer-hint { padding: 0; }
@@ -2881,9 +2885,12 @@ details[open] > summary::before { transform: rotate(90deg); }
 .ib-thread-title h2 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 650; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .ib-thread-sub { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); min-width: 0; }
 .ib-stack { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
-.ib-stack > * + * { border-top: 1px solid var(--line); }
+/* A class on both sides, not `> * + *`: a sibling or structural rule whose right side is `*` is checked against every
+   element of the page and marks every parent, so each row added to a long chat restyled all the rows (~17 ms per live
+   event). Keep such rules off `*` everywhere. */
+.ib-stack > .ib-item + .ib-item { border-top: 1px solid var(--line); }
 .ib-stack.flat { border: 0; background: none; gap: 16px; overflow: visible; }
-.ib-stack.flat > * + * { border-top: 0; }
+.ib-stack.flat > .ib-item + .ib-item { border-top: 0; }
 .ib-stack:not(.flat) .ib-msg { padding: 16px 18px 18px; }
 .ib-fold { display: grid; grid-template-columns: minmax(80px, 170px) minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; height: 40px; padding: 0 18px; border: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); text-align: left; cursor: pointer; }
 .ib-fold:hover, .ib-more:hover { background: var(--surface-hover); }
@@ -2945,7 +2952,9 @@ a.ib-at:hover { text-decoration: underline; }
 /* Row actions in settings groups are outline buttons, never bare text (docs/ui.md rule 1). */
 .mgroup .btn.ghost:not(.danger):not(.icon) { background: var(--surface); box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.05); }
 .mgroup .btn.ghost:not(.danger):not(.icon):hover:not(:disabled) { background: var(--surface-hover); }
-.mgroup > div + div > .mrow:first-child { border-top: 1px solid var(--line); }
+/* No tag next to `+` or `~` (`span + span`, `div + div`): the browser keys such a rule on the tag, and every row added to
+   a long chat (full of divs and spans) restyled all the other rows, ~10 ms per live event. `:first-child` is cheap. */
+.mgroup > :not(:first-child) > .mrow:first-child { border-top: 1px solid var(--line); }
 .mpage-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mpage-head h2 { margin: 0; font-weight: 600; font-size: var(--fs-2xl); letter-spacing: -0.02em; display: inline-flex; align-items: center; gap: 8px; }
 .mpage-sub { margin: 0; color: var(--ink-muted); font-size: var(--fs-md); }

@@ -13,6 +13,8 @@ export const MORE = 300;
 export const NEAR_TOP = 1500;
 /** A "new since you looked" line further back than this many rows does not widen the window (it would draw them all). */
 export const MARK_REACH = 1000;
+/** Rows that may come in on top of the window before it shrinks back to its size (liveCount). */
+export const TRIM = 200;
 /** Rows drawn above a row the chat jumps to, so it does not sit at the very edge of what is drawn. */
 const ABOVE = 20;
 
@@ -20,6 +22,16 @@ const ABOVE = 20;
 export function openCount(total: number, markIndex: number): number {
   const toMark = markIndex >= 0 ? total - markIndex + 1 : 0;
   return Math.min(total, Math.max(WINDOW, toMark <= MARK_REACH ? toMark : 0));
+}
+
+/** How many rows to draw while rows come in. `count`: the window; `since`: rows added since it was set; `stuck`: the
+ *  person is at the bottom. New rows widen the window instead of pushing its oldest row out: a first row removed made
+ *  the browser restyle every row below it (sibling rules like `div + div`), ~10 ms per live event in a long chat. After
+ *  TRIM such rows, at the bottom, the window goes back to its size in one step (`reset`: start counting again). */
+export function liveCount(count: number, since: number, stuck: boolean): { draw: number; reset: boolean } {
+  if (since <= 0) return { draw: count, reset: since < 0 };
+  if (stuck && since >= TRIM) return { draw: count, reset: true };
+  return { draw: count + since, reset: false };
 }
 
 /** The next count after a step up (scroll near the top, "Show earlier"). */

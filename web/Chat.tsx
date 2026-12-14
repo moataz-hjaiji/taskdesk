@@ -57,7 +57,7 @@ import { archiveKey } from "./view.ts";
 import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
-import { planOf, showPlan } from "./plan.ts";
+import { planOfList, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
 import { ModelTrigger } from "./ModelPicker.tsx";
 import { OPEN_FIND } from "./find.ts";
@@ -68,7 +68,7 @@ import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from ".
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -77,7 +77,7 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
-import { FIRST_PAINT, MORE, countFor, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
+import { FIRST_PAINT, MORE, countFor, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
 import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
@@ -1759,7 +1759,7 @@ export function Chat(props: {
     () =>
       (events ?? []).filter(
         (e): e is Ev<"user"> | Ev<"assistant"> =>
-          !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && !picks.has(e.id) && !e.local)) && !!excerptOf(e.text),
+          !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && !picks.has(e.id) && !e.local)) && !!excerptOfEvent(e),
       ),
     [events, picks],
   );
@@ -1916,8 +1916,8 @@ export function Chat(props: {
     if (!el) {
       // Not drawn (older than the chat's window, chatwindow.ts): draw down to it, then jump there.
       const at = rowOf(items, id);
-      if (at < 0 || items.length - at <= count) return false;
-      setCount((c) => countFor(at, items.length, c));
+      if (at < 0 || items.length - at <= drawnRef.current) return false;
+      setCount((c) => countFor(at, items.length, Math.max(c, drawnRef.current)));
       pendingJump.current = { id, mark };
       return true;
     }
@@ -1959,11 +1959,22 @@ export function Chat(props: {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
-  const shown = count >= items.length ? items : items.slice(-count);
+  // New rows widen the window instead of pushing its oldest row out (chatwindow.ts liveCount); `base` is where the
+  // count was set. Kept in a ref, so the rows that come in draw in the same render.
+  const base = useRef({ count, len: items.length });
+  // The chat's "at the bottom" ref (ChatScroll.tsx), known from the first render on.
+  const stuckRef = useRef<{ current: boolean } | null>(null);
+  if (base.current.count !== count) base.current = { count, len: items.length };
+  const win = liveCount(count, items.length - base.current.len, stuckRef.current?.current ?? true);
+  if (win.reset) base.current = { count, len: items.length };
+  const drawn = win.draw;
+  const drawnRef = useRef(drawn);
+  drawnRef.current = drawn;
+  const shown = drawn >= items.length ? items : items.slice(-drawn);
   const hiddenRows = items.length - shown.length;
   const itemsLenRef = useRef(items.length);
   itemsLenRef.current = items.length;
-  const showEarlier = useCallback(() => setCount((c) => moreCount(c, itemsLenRef.current)), []);
+  const showEarlier = useCallback(() => setCount((c) => moreCount(Math.max(c, drawnRef.current), itemsLenRef.current)), []);
   // A jump to a row that was not drawn yet (scrollToEvent): once it is drawn.
   useEffect(() => {
     const j = pendingJump.current;
@@ -1976,7 +1987,7 @@ export function Chat(props: {
     () => [...(events ?? [])].reverse().find((e) => e.kind === "done")?.id,
     [events],
   );
-  const steps = useMemo(() => planOf(events ?? []), [events]);
+  const steps = useMemo(() => planOfList(events ?? []), [events]);
   // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).
   const strip = task.busy && showPlan(steps) ? <StepStrip key={task.id} plan={steps} /> : null;
 
@@ -2407,6 +2418,7 @@ export function Chat(props: {
   // The chat holds still while the person reads above the bottom; a pill counts what came in (ChatScroll.tsx).
   const scroll = useChatScroll(scrollRef, events, dock.asks[0]?.id ?? dock.stack?.id ?? dock.proposal?.id ?? dock.done?.id ?? null);
   const stick = scroll.stick;
+  stuckRef.current = stick;
   // A turn that ended with plain text and no card shows: a small Archive under that text, since the chat often just
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
@@ -2708,14 +2720,14 @@ export function Chat(props: {
   // handed back as the same element, so React skips it (`rowCache`, chatrows.ts). The last rows, cards and messages
   // with replies are always drawn again: they read the live state (queued, Working, answers).
   const rowCache = useRef<RowCache>(newRowCache());
-  const picksKey = [...picks].join(" ");
-  const quoteKey = [...quoteIds].join(" ");
   const rowsEl = useMemo(
     () =>
       cachedRows(rowCache.current, shown, withMark, {
-        slow: [task.id, markKey, picksKey, quoteKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
+        slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
         keep: (it) => it.type === "tools" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
-        stamp: (it) => (it.type === "event" && it.ev.kind === "assistant" ? ago(it.ev.at) : ""),
+        // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
+        // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
+        stamp: (it) => (it.type === "event" ? `${it.ev.kind === "assistant" ? ago(it.ev.at) : ""}|${picks.has(it.ev.id) ? 1 : 0}${quoteIds.has(it.ev.id) ? 1 : 0}` : ""),
       }),
     // biome-ignore lint/correctness/useExhaustiveDependencies: everything the rows read except the handlers (`stable`)
     [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
@@ -2947,13 +2959,13 @@ export function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
-      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${count}:${hasStream}`} onClose={() => setFinding(false)} />}
+      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${drawn}:${hasStream}`} onClose={() => setFinding(false)} />}
       <div
         className="chat-scroll"
         ref={scrollRef}
         onScroll={(e) => {
           scroll.onScroll();
-          if (wantsMore(e.currentTarget.scrollTop, count, items.length)) showEarlier();
+          if (wantsMore(e.currentTarget.scrollTop, drawn, items.length)) showEarlier();
         }}
       >
         <div className="chat-body-wrap">
@@ -2966,9 +2978,9 @@ export function Chat(props: {
             </div>
           ) : !events ? (
             <div className="skeleton-lines">
-              <div />
-              <div />
-              <div />
+              <div className="skeleton-line" />
+              <div className="skeleton-line w80" />
+              <div className="skeleton-line w60" />
             </div>
           ) : (
             <>
