@@ -184,28 +184,48 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions:
     }
 }
 
-/** Settings › Voice: the mic on or off, who makes the final text of a dictation, a test, the languages you speak, the
- *  phone's live preview while you speak, and your dictionary and snippets. */
+/** Settings › Voice: the mic on or off, who makes the final text of a dictation (the server's speech service as on the web,
+ *  VoiceSpeech.kt), a test with its details, the languages you speak, the phone's live preview while you speak, your
+ *  dictionary and snippets, and Advanced. The Speech service and Languages open pages of their own. */
 @Composable
 internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val liveLang by dev.taskdesk.mobile.LiveText.language.collectAsState()
     val v = SettingsTree.Voice
     val speech = rememberSpeechSettings(actions)
+    var sub by remember { mutableStateOf<String?>(null) }
+    var askGemini by remember { mutableStateOf<dev.taskdesk.mobile.api.SpeechStatus.Cloud?>(null) }
+    androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
+    when (sub) {
+        "service" -> return SpeechServicePage(speech, isServer, offline) { sub = null }
+        "languages" -> return LanguagesPage(speech, offline) { sub = null }
+    }
     SettingsPage(tr(SettingsTree.section("voice").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { Spacer8() }
             if (me != null) item { SwitchRow(tr(v.VOICE_INPUT), tr("The mic in the reply box and in New task. Off when you dictate with another tool. On all your devices."), me.voice != false, !offline, actions.voice) }
-            // Android has one engine: Taskdesk makes the final text (on the server or your computer).
-            item { InfoRow(tr(v.TRANSCRIBE_WITH), if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)")) }
-            item { Column { TestDictationRow(actions.testDictation, offline) } }
-            item { Column { LanguagesRow(speech, offline) } }
+            item {
+                Column {
+                    SpeechServiceRow(speech, isServer, offline, open = { sub = "service" }) {
+                        scope.launch { pickSpeech(speech, "cloud:" + dev.taskdesk.mobile.SpeechRules.RECOMMENDED_CLOUD) { askGemini = it } }
+                    }
+                }
+            }
+            item { Column { TestDictationRow(actions.testDictation, offline, speech.prefs.cleanup?.on ?: true) } }
+            item { Column { LanguagesRow(speech, offline) { sub = "languages" } } }
             item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
             item { SetFoot(tr("Live text: while you speak, this phone shows a quick preview; the final text from Taskdesk replaces it. This device only.")) }
             item { NoteRow(speech.note) }
             item { Column { DictionaryBlock(speech, offline) } }
             item { Column { SnippetsBlock(speech, offline) } }
+            item { Column { VoiceAdvancedBlock(speech, offline) } }
             item { Spacer8() }
+        }
+    }
+    askGemini?.let { c ->
+        SpeechKeyDialog(speech, c, "", picking = true, onClose = { askGemini = null }) {
+            scope.launch { speech.put(mapOf("engine" to "cloud", "cloud" to mapOf("provider" to c.id)), speech.prefs.copy(engine = "cloud", cloud = dev.taskdesk.mobile.api.SpeechCloudPref(c.id))) }
         }
     }
 }

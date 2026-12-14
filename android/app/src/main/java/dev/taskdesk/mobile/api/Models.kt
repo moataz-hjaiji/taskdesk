@@ -352,9 +352,41 @@ data class ChatEvent(
 /** Settings › Voice (GET /api/speech, server/routes/speech.ts): the person's own languages, dictionary and snippets. */
 @Serializable data class SpeechWord(val term: String = "", val aliases: List<String> = emptyList(), val learned: Boolean? = null)
 @Serializable data class SpeechSnippet(val cue: String = "", val text: String = "")
-@Serializable data class SpeechPrefs(val languages: List<String> = emptyList(), val words: List<SpeechWord> = emptyList(), val snippets: List<SpeechSnippet> = emptyList())
+/** The person's dictation choices (server/speech/prefs.ts). `engine` (auto, local, apple, cloud, off), `model`, `cloud` and the
+ *  Advanced switches are null from a server before the phone's Speech service. */
+@Serializable data class SpeechPrefs(
+    val languages: List<String> = emptyList(), val words: List<SpeechWord> = emptyList(), val snippets: List<SpeechSnippet> = emptyList(),
+    val engine: String? = null, val model: String? = null, val cloud: SpeechCloudPref? = null,
+    val filterSilence: Boolean? = null, val removeFillers: Boolean? = null, val cleanup: SpeechCleanup? = null,
+)
+/** The cloud service speech goes to (`custom`: an OpenAI-compatible address of the person's own). */
+@Serializable data class SpeechCloudPref(val provider: String = "", val model: String? = null, val url: String? = null)
+/** A provider's model, for the clean-up. */
+@Serializable data class SpeechModelRef(val provider: String = "", val model: String = "")
+@Serializable data class SpeechCleanup(val on: Boolean = true, val model: SpeechModelRef? = null)
 /** `appLanguage`: the language dictation expects while no languages are picked. */
 @Serializable data class SpeechState(val prefs: SpeechPrefs = SpeechPrefs(), val appLanguage: String? = null)
+
+/** GET /api/speech: Settings › Voice as the web shows it (server/routes/speech.ts): what speech goes to now, the local
+ *  models of the server or computer (`state`: downloadable, downloading, verifying, installed; `role`: recommended,
+ *  faster, accurate), the cloud services (`key`: the key's name in the server's env file) and the clean-up's models. */
+@Serializable data class SpeechStatus(
+    val supported: Boolean = false, val canDownload: Boolean = false, val prefs: SpeechPrefs = SpeechPrefs(), val appLanguage: String? = null,
+    val route: Route = Route(), val models: List<Model> = emptyList(), val apple: Apple? = null, val cloud: List<Cloud> = emptyList(),
+    val keysHere: Boolean = false, val cleanupChoices: List<Choice> = emptyList(), val cleanupDefault: SpeechModelRef? = null,
+) {
+    @Serializable data class Route(val engine: String = "none", val label: String = "", val slow: Boolean? = null)
+    @Serializable data class Model(
+        val id: String = "", val name: String = "", val size: Double = 0.0, val languages: List<String> = emptyList(), val state: String = "downloadable",
+        val downloaded: Double? = null, val error: String? = null, val active: Boolean = false, val role: String? = null,
+    )
+    @Serializable data class Apple(val available: Boolean = false)
+    @Serializable data class Cloud(val id: String = "", val label: String = "", val key: String = "", val hasKey: Boolean = false)
+    @Serializable data class Choice(val provider: String = "", val name: String = "", val kind: String = "", val models: List<String> = emptyList())
+}
+
+/** POST /api/speech/test: a test recording's text before and after the clean-up, and how long each took. */
+@Serializable data class SpeechTestResult(val raw: String = "", val text: String = "", val ms: Double = 0.0, val cleanupMs: Double = 0.0, val engine: String = "", val language: String? = null)
 @Serializable data class SpeechSaved(val prefs: SpeechPrefs = SpeechPrefs())
 
 /** One model of a provider (GET /api/models). */

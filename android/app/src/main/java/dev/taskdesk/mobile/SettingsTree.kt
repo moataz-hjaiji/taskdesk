@@ -112,10 +112,16 @@ object SettingsTree {
         const val LIVE_TEXT = "Live text"
         const val DICTIONARY = "Your dictionary"
         const val SNIPPETS = "Your snippets"
+        const val ADVANCED = "Advanced"
+        const val SKIP_SILENCE = "Skip silence"
+        const val REMOVE_FILLERS = "Remove filler words"
+        const val CLEANUP = "Clean up transcripts"
+        const val CLEANUP_MODEL = "Clean-up model"
         val groups = listOf(
             Group("", listOf(VOICE_INPUT, TRANSCRIBE_WITH, TEST, LANGUAGES, LIVE_TEXT)),
             Group(DICTIONARY, emptyList()),
             Group(SNIPPETS, emptyList()),
+            Group(ADVANCED, listOf(SKIP_SILENCE, REMOVE_FILLERS, CLEANUP, CLEANUP_MODEL)),
         )
     }
 

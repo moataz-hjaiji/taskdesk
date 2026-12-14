@@ -289,9 +289,80 @@ struct DictationPrefs: Decodable, Equatable {
         var languages: [String]
         var words: [SpeechWord]
         var snippets: [SpeechSnippet]
+        /// Where speech becomes text (auto, local, apple, cloud, off) and with what; the Advanced switches. Optional: a
+        /// server before them does not send them.
+        var engine: String?
+        var model: String?
+        var cloud: SpeechCloudPref?
+        var filterSilence: Bool?
+        var removeFillers: Bool?
+        var cleanup: SpeechCleanup?
     }
     var prefs: Prefs
     var appLanguage: String
+}
+/// The cloud service speech goes to (`custom`: an OpenAI-compatible address of the person's own).
+struct SpeechCloudPref: Decodable, Equatable {
+    var provider: String
+    var model: String?
+    var url: String?
+}
+/// A provider's model, for the clean-up.
+struct SpeechModelRef: Decodable, Equatable, Hashable {
+    var provider: String
+    var model: String
+}
+struct SpeechCleanup: Decodable, Equatable {
+    var on: Bool
+    var model: SpeechModelRef?
+}
+/// GET /api/speech: Settings › Voice as the web shows it (server/routes/speech.ts): the person's choices, what speech
+/// goes to now, the local models of this server or computer, the cloud services and the clean-up's models.
+struct SpeechStatus: Decodable, Equatable {
+    struct Route: Decodable, Equatable { var engine: String; var label: String; var slow: Bool? }
+    struct Model: Decodable, Equatable, Identifiable {
+        var id: String
+        var name: String
+        var size: Double
+        var languages: [String]
+        /// downloadable, downloading, verifying, installed
+        var state: String
+        var downloaded: Double?
+        var error: String?
+        var active: Bool
+        /// recommended, faster, accurate (the catalog's picks for the person's languages)
+        var role: String?
+    }
+    struct Cloud: Decodable, Equatable, Identifiable {
+        var id: String
+        var label: String
+        /// The key's name in the server's env file (TASKDESK_SECRET_<key>).
+        var key: String
+        var hasKey: Bool
+    }
+    struct Apple: Decodable, Equatable { var available: Bool }
+    struct Choice: Decodable, Equatable { var provider: String; var name: String; var kind: String; var models: [String] }
+    var supported: Bool
+    var canDownload: Bool
+    var prefs: DictationPrefs.Prefs
+    var appLanguage: String?
+    var route: Route
+    var models: [Model]
+    var apple: Apple?
+    var cloud: [Cloud]
+    /// Keys can be saved from the app (a Keychain or a shared server); else they go into the server's env file.
+    var keysHere: Bool
+    var cleanupChoices: [Choice]
+    var cleanupDefault: SpeechModelRef?
+}
+/// POST /api/speech/test: the text a test recording became, before and after the clean-up, and how long each took.
+struct SpeechTestResult: Decodable, Equatable {
+    var raw: String
+    var text: String
+    var ms: Double
+    var cleanupMs: Double
+    var engine: String
+    var language: String?
 }
 struct SpeechWord: Decodable, Equatable, Identifiable {
     var term: String
@@ -1450,6 +1521,38 @@ struct API {
     func saveDictationPrefs(_ patch: [String: Any]) async throws -> DictationPrefs.Prefs {
         struct Saved: Decodable { var prefs: DictationPrefs.Prefs }
         return try JSONDecoder().decode(Saved.self, from: await send("/api/speech/prefs", method: "POST", body: patch, timeout: 15)).prefs
+    }
+    /// Settings › Voice as the web shows it (GET /api/speech): engines, models, cloud services, clean-up models.
+    func speechStatus() async throws -> SpeechStatus {
+        try JSONDecoder().decode(SpeechStatus.self, from: await send("/api/speech", timeout: 20))
+    }
+    /// Speech goes to this local model; the server downloads it when it is not there yet (an admin's pick on a shared server).
+    func useSpeechModel(_ id: String) async throws {
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+        _ = try await send("/api/speech/models/\(enc)/use", method: "POST", body: [:], timeout: 20)
+    }
+    /// The person's own key for a cloud speech service: the server tries it with one second of quiet audio and keeps it
+    /// only when the service takes it (422 with the reason otherwise); an empty value removes it. The key goes only into
+    /// this call: the app never keeps, shows or logs it. Answers whether a key is saved now.
+    func setSpeechKey(provider: String, value: String, url: String?) async throws -> Bool {
+        var body: [String: Any] = ["provider": provider, "value": value]
+        if let url, !url.isEmpty { body["url"] = url }
+        struct Saved: Decodable { var hasKey: Bool }
+        return try JSONDecoder().decode(Saved.self, from: await send("/api/speech/key", method: "POST", body: body, timeout: 40)).hasKey
+    }
+    /// A test recording (16 kHz mono WAV) through the person's speech engine and clean-up, with the timings.
+    func speechTest(wav: Data) async throws -> SpeechTestResult {
+        if API.viewOnly { throw APIError.viewOnly }
+        let (data, resp) = try await perform({
+            guard var r = request("/api/speech/test", method: "POST") else { return nil }
+            r.setValue("audio/wav", forHTTPHeaderField: "content-type")
+            r.timeoutInterval = 90
+            return r
+        }, key: API.newKey(), keyedAlways: true, timeout: 90) { try await API.session.upload(for: $0, from: wav) }
+        guard (200 ..< 300).contains(resp.statusCode) else {
+            throw APIError.http(resp.statusCode, (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? "")
+        }
+        return try JSONDecoder().decode(SpeechTestResult.self, from: data)
     }
 
     /// Settings › Profile › Profile picture (shared server only): what is set.

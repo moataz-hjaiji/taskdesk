@@ -114,10 +114,16 @@ enum SettingsTree {
         static let liveText = "Live text" // i18n-ignore
         static let dictionary = "Your dictionary" // i18n-ignore
         static let snippets = "Your snippets" // i18n-ignore
+        static let advanced = "Advanced" // i18n-ignore
+        static let skipSilence = "Skip silence" // i18n-ignore
+        static let removeFillers = "Remove filler words" // i18n-ignore
+        static let cleanup = "Clean up transcripts" // i18n-ignore
+        static let cleanupModel = "Clean-up model" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [voiceInput, transcribeWith, test, languages, liveText]),
             Group(title: dictionary, rows: []),
             Group(title: snippets, rows: []),
+            Group(title: advanced, rows: [skipSilence, removeFillers, cleanup, cleanupModel]),
         ]
     }
 

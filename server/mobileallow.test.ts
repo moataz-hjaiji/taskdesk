@@ -59,13 +59,24 @@ test('the phone reads and changes the personal switches, dictation choices and p
   assert.equal(ok('POST', '/api/settings/personal/x'), false);
   assert.equal(ok('GET', '/api/speech/prefs'), true);
   assert.equal(ok('POST', '/api/speech/prefs'), true);
-  for (const p of ['/api/speech', '/api/speech/machine', '/api/speech/key', '/api/speech/test', '/api/speech/prefs/x', '/api/speech/models/x/download']) {
+  for (const p of ['/api/speech/machine', '/api/speech/learn', '/api/speech/openrouter-models', '/api/speech/prefs/x', '/api/speech/models/x/download', '/api/speech/models/x/cancel', '/api/speech/models/x/delete', '/api/speech/models/x', '/api/speech/models/x/use/y', '/api/speech/key/x', '/api/speech/test/x']) {
     assert.equal(ok('GET', p), false, `GET ${p}`);
     assert.equal(ok('POST', p), false, `POST ${p}`);
   }
   assert.equal(ok('GET', '/api/profile-picture'), true);
   assert.equal(ok('POST', '/api/profile-picture'), true);
   assert.equal(ok('DELETE', '/api/profile-picture'), false);
+});
+
+test('Settings › Voice on the phone: the status, using a local model, the cloud key and a test recording, as on the web', () => {
+  assert.equal(ok('GET', '/api/speech'), true);
+  assert.equal(ok('POST', '/api/speech'), false);
+  assert.equal(ok('POST', '/api/speech/models/parakeet-v3/use'), true);
+  assert.equal(ok('GET', '/api/speech/models/parakeet-v3/use'), false);
+  assert.equal(ok('POST', '/api/speech/key'), true);
+  assert.equal(ok('GET', '/api/speech/key'), false);
+  assert.equal(ok('POST', '/api/speech/test'), true);
+  assert.equal(ok('GET', '/api/speech/test'), false);
 });
 
 test('the phone may read and save the favourite models, not the other settings', () => {

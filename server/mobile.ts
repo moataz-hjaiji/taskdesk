@@ -441,8 +441,14 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
   // Settings › Sessions: the person's own switches and default folder (routes/settings.ts), one lean route.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'personal') return method === 'GET' || method === 'POST';
-  // Settings › Voice: the person's languages, dictionary and snippets (routes/speech.ts), nothing else of the speech API.
+  // Settings › Voice (routes/speech.ts), as on the web: the status (engines, models, cloud services, clean-up models),
+  // the person's choices (languages, dictionary, snippets, engine, Advanced), using a local model (the route lets only
+  // an admin download one on a shared server), the person's own cloud key (the route refuses agents; the phone never
+  // keeps it) and a test recording. The machine's hardware, other model actions and learned words stay off the phone.
+  if (parts[1] === 'speech' && parts.length === 2) return method === 'GET';
   if (parts[1] === 'speech' && parts.length === 3 && parts[2] === 'prefs') return method === 'GET' || method === 'POST';
+  if (parts[1] === 'speech' && parts.length === 3 && (parts[2] === 'key' || parts[2] === 'test')) return method === 'POST';
+  if (parts[1] === 'speech' && parts.length === 5 && parts[2] === 'models' && parts[4] === 'use') return method === 'POST';
   // Settings › Profile › Profile picture (shared server only: the route answers 404 elsewhere).
   if (parts[1] === 'profile-picture' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The favourite models of the model picker (the same list on every device): read and save the whole list.
