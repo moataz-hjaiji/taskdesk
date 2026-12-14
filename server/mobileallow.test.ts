@@ -1,5 +1,6 @@
 // The phone's allowlist (mobile.ts `allowed`): the limit row may switch the account and start a re-login, and the
-// usage page may add a Claude account; nothing else of the accounts API (sharing, order, deleting, tokens).
+// AI providers page may add a Claude account and use its menu as on the web (check, cap, sharing, remove, order);
+// nothing else of the accounts API (tokens, the terminal login, env imports).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -19,23 +20,33 @@ test('the phone may add a Claude account: start, state, code, cancel', () => {
   assert.equal(ok('POST', '/api/accounts/add/flow-1/cancel'), true);
 });
 
+test("the phone may use a Claude account's menu: check again, usage cap, sharing, remove, the order", () => {
+  assert.equal(ok('POST', '/api/accounts/order'), true);
+  for (const what of ['check', 'cap', 'sharing', 'delete']) {
+    assert.equal(ok('POST', `/api/accounts/acct-1/${what}`), true, what);
+    assert.equal(ok('GET', `/api/accounts/acct-1/${what}`), false, `GET ${what}`);
+  }
+  // A single computer's accounts are named by their email (routes/accounts.ts removeAccountLocal).
+  assert.equal(ok('POST', '/api/accounts/me%40example.com/delete'), true);
+  assert.equal(ok('POST', '/api/providers/codex/sharing'), true);
+  assert.equal(ok('GET', '/api/providers/codex/sharing'), false);
+});
+
 test('the rest of the accounts API stays off the phone', () => {
   for (const [m, p] of [
     ['GET', '/api/accounts/switch'],
     ['GET', '/api/accounts/acct-1/relogin'],
     ['POST', '/api/accounts'],
     ['POST', '/api/accounts/login'],
-    ['POST', '/api/accounts/order'],
     ['GET', '/api/accounts/add'],
     ['GET', '/api/accounts/add/x'],
     ['POST', '/api/accounts/add/x/other'],
     ['POST', '/api/accounts/add/x/code/y'],
-    ['POST', '/api/accounts/acct-1/check'],
-    ['POST', '/api/accounts/acct-1/sharing'],
-    ['POST', '/api/accounts/acct-1/delete'],
     ['POST', '/api/accounts/acct-1/env-removed'],
     ['POST', '/api/accounts/switch/x'],
     ['POST', '/api/accounts/acct-1/relogin/x'],
+    ['POST', '/api/accounts/acct-1/cap/x'],
+    ['GET', '/api/accounts/order'],
     ['POST', '/api/account'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });

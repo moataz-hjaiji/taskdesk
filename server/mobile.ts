@@ -347,10 +347,10 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   // A voice bubble: Cancel while it transcribes, Transcribe again once it failed or heard nothing (#1254, as on the web).
   'voice-cancel', 'voice-retry']);
 
-/** Which API calls the phone may make. Everything else (terminals, commands, sharing or removing accounts, editing providers, settings, place setup) stays on the computer. */
 /** Keys › Show and Copy: a key's value (routes/secrets.ts reveal). */
 export const REVEAL_PATH = '/api/secrets/reveal';
 
+/** Which API calls the phone may make. Everything else (terminals, commands, settings, place setup) stays on the computer. */
 export function allowed(method: string, parts: string[]): boolean {
   if (parts[0] !== 'api') return false;
   if (parts[1] === 'folders' && parts.length === 2) return method === 'GET';
@@ -418,6 +418,13 @@ export function allowed(method: string, parts: string[]): boolean {
   // rejected, start the automatic re-login (relogin.ts). The routes check who may use or manage the account.
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';
   if (parts[1] === 'accounts' && parts.length === 4 && parts[3] === 'relogin') return method === 'POST' && parts[2] !== 'add';
+  // Settings › AI providers, a Claude account's menu as on the web (ModelsPage.tsx): Check again, Usage cap, Sharing,
+  // Remove, and the person's own order (Move up / Move down). The routes check who may (its owner or an admin; sharing
+  // only a signed-in admin, accounts.ts `mayManage`); the phone is always the person itself, never an agent.
+  if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'order') return method === 'POST';
+  if (parts[1] === 'accounts' && parts.length === 4 && parts[2] !== 'add' && ['check', 'cap', 'sharing', 'delete'].includes(parts[3])) return method === 'POST';
+  // A provider's account sharing on a shared server (Codex or Antigravity accounts of its people): a signed-in admin only.
+  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'sharing') return method === 'POST';
   // Adding a Claude account (or signing one in again) from the phone, as on the web's Team page: start the sign-in,
   // ask for its state, send the code Claude's page shows, cancel. On a shared server and on a single computer
   // (accounts.ts startAddAccount, startAddAccountLocal); the routes check who may add or manage.
